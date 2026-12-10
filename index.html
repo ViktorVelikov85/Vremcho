@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vremcho — Метеорологична прогноза, море, радар и лунен календар</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body class="theme-clear">
+    <!-- Динамичен Canvas фон с многослоен паралакс -->
+    <canvas id="ambient-canvas" aria-hidden="true"></canvas>
+
+    <div class="app-shell">
+        <!-- ГОРНА НАВИГАЦИЯ -->
+        <header class="site-header">
+            <div class="header-main-row">
+                <a href="#" class="brand" id="logo-home">
+                    <span class="brand-mark" aria-hidden="true">
+                        <span class="brand-sun"></span>
+                    </span>
+                    <span class="brand-name">Vremcho</span>
+                </a>
+
+                <nav class="nav-tabs" id="nav-tabs" aria-label="Основна навигация">
+                    <button class="tab-btn active" data-tab="forecast-view">Прогноза</button>
+                    <button class="tab-btn" data-tab="radar-view">Радар карта</button>
+                    <button class="tab-btn" data-tab="moon-view">Луна и фази</button>
+                </nav>
+
+                <div class="header-controls">
+                    <div class="search-box">
+                        <i data-lucide="search" class="search-ico"></i>
+                        <input type="text" id="city-input" placeholder="Търси град..." autocomplete="off" aria-label="Търси град">
+                        <kbd class="kbd-hint">/</kbd>
+                        <ul id="search-results" class="search-dropdown hidden" role="listbox"></ul>
+                    </div>
+                    <button id="theme-toggle" class="theme-switch" title="Тема: Автоматична (след залез тъмна)" aria-label="Смени темата">
+                        <span id="theme-toggle-icon" class="theme-ico"></span>
+                        <span id="theme-toggle-label" class="theme-lbl">Авто</span>
+                    </button>
+                    <button id="unit-toggle" class="unit-switch" title="Смени °C / °F">°C</button>
+                </div>
+            </div>
+
+            <!-- Бърза лента с локации -->
+            <div class="location-bar">
+                <button id="device-loc-btn" class="loc-btn">
+                    <i data-lucide="navigation"></i>
+                    <span id="device-city-label">Моята локация</span>
+                </button>
+                <span class="v-divider"></span>
+                <div class="cities-list" id="country-cities-list"></div>
+            </div>
+        </header>
+
+        <!-- СЪОБЩЕНИЕ ЗА ГРЕШКА / ОФЛАЙН КЕШ С БУТОН ЗА ПОВТОРЕН ОПИТ -->
+        <div id="status-message" class="status-msg hidden" role="alert">
+            <span id="status-text"></span>
+            <button id="status-retry-btn" class="status-retry-btn hidden" type="button">Опитай отново</button>
+        </div>
+
+        <!-- ========================================================= -->
+        <!-- ТАБ 1: ПРОГНОЗА (ОТВОРЕН ДИЗАЙН + МОРЕ + ПАРАЛАКС)        -->
+        <!-- ========================================================= -->
+        <main id="forecast-view" class="tab-section">
+
+            <!-- 1. ВРЕМЕТО СЕГА (ЛЯВО) + ТЕЛЕМЕТРИЯ (ДЯСНО) -->
+            <section class="hero-dashboard anim-enter">
+                <div class="hero-main" data-scroll-parallax="0.06">
+                    <div class="hero-location-block">
+                        <h1 id="city-name" class="parallax-layer" data-parallax="5">Варна</h1>
+                        <p id="current-date" class="meta-date">Зареждане на датата...</p>
+                    </div>
+
+                    <div class="hero-reading">
+                        <div class="parallax-layer" data-parallax="18">
+                            <div class="weather-icon-wrap" id="main-weather-icon"></div>
+                        </div>
+                        <div class="temp-numeral parallax-layer" data-parallax="10" id="current-temp">--°</div>
+                        <div class="temp-summary parallax-layer" data-parallax="6">
+                            <strong id="weather-desc">Зареждане...</strong>
+                            <span>Усеща се <b id="feels-like">--°</b></span>
+                            <span class="minmax-inline">
+                                <span class="hi-lbl">↑ <b id="temp-max">--°</b></span>
+                                <span class="lo-lbl">↓ <b id="temp-min">--°</b></span>
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="hero-diff-row">
+                        <div id="yesterday-diff-pill" class="diff-pill">Спрямо вчера...</div>
+                    </div>
+                </div>
+
+                <!-- ДЯСНА ЧАСТ: ОТВОРЕНА РЕШЕТКА -->
+                <div class="telemetry-grid" data-scroll-parallax="0.03">
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">Вятър</span>
+                            <span class="t-meta" id="wind-dir-short">--</span>
+                        </div>
+                        <div class="wind-widget">
+                            <div class="compass-dial parallax-layer" data-parallax="7" title="Посока на вятъра">
+                                <span class="c-mark c-n">С</span>
+                                <span class="c-mark c-e">И</span>
+                                <span class="c-mark c-s">Ю</span>
+                                <span class="c-mark c-w">З</span>
+                                <div id="wind-arrow" class="compass-needle">
+                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none">
+                                        <path d="M12 3L17 19L12 15.5L7 19L12 3Z" fill="currentColor"/>
+                                    </svg>
+                                </div>
+                            </div>
+                            <div class="wind-readout">
+                                <strong class="t-val" id="wind-speed">-- km/h</strong>
+                                <span class="t-sub" id="wind-dir">--</span>
+                                <span class="t-sub" id="wind-gusts">Пориви: --</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">Въздух (EU AQI)</span>
+                            <span id="aqi-badge" class="status-pill">--</span>
+                        </div>
+                        <div class="aqi-widget">
+                            <strong class="t-val" id="aqi-val">--</strong>
+                            <div class="scale-track aqi-track">
+                                <div id="aqi-marker" class="scale-dot" style="left: 10%;"></div>
+                            </div>
+                            <span class="t-sub" id="aqi-details">PM2.5: -- · PM10: --</span>
+                        </div>
+                    </div>
+
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">Влажност</span>
+                            <i data-lucide="droplets" class="t-icon"></i>
+                        </div>
+                        <div class="humidity-widget">
+                            <div class="ring-gauge parallax-layer" data-parallax="6">
+                                <svg viewBox="0 0 44 44">
+                                    <circle class="ring-bg" cx="22" cy="22" r="18" />
+                                    <circle id="humidity-arc" class="ring-fg" cx="22" cy="22" r="18" stroke-dasharray="113.1" stroke-dashoffset="113.1" />
+                                </svg>
+                                <span id="humidity" class="ring-val">--%</span>
+                            </div>
+                            <div class="hum-meta">
+                                <span class="t-sub" id="humidity-desc">Относителна</span>
+                                <span class="t-sub" id="dew-point">Оросяване: --°</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">UV Индекс</span>
+                            <span id="uv-desc" class="status-pill">Нисък</span>
+                        </div>
+                        <div class="uv-widget">
+                            <strong class="t-val" id="uv-index">--</strong>
+                            <div class="scale-track uv-track">
+                                <div id="uv-marker" class="scale-dot" style="left: 5%;"></div>
+                            </div>
+                            <span class="t-sub" id="uv-tip">Защита не е нужна</span>
+                        </div>
+                    </div>
+
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">Налягане</span>
+                            <span id="pressure-trend-badge" class="status-pill">Стабилно</span>
+                        </div>
+                        <div class="pressure-widget">
+                            <div class="pressure-top-row">
+                                <div class="barometer-mini parallax-layer" data-parallax="6">
+                                    <svg viewBox="0 0 92 52" class="baro-svg">
+                                        <defs>
+                                            <linearGradient id="baroGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                                <stop offset="0%" stop-color="#38bdf8" />
+                                                <stop offset="50%" stop-color="#10b981" />
+                                                <stop offset="100%" stop-color="#f59e0b" />
+                                            </linearGradient>
+                                        </defs>
+                                        <path d="M 10 44 A 36 36 0 0 1 82 44" fill="none" stroke="currentColor" stroke-opacity="0.14" stroke-width="5" stroke-linecap="round"/>
+                                        <path d="M 10 44 A 36 36 0 0 1 82 44" fill="none" stroke="url(#baroGrad)" stroke-width="5" stroke-linecap="round" opacity="0.88"/>
+                                        <g id="baro-needle" transform="rotate(0 46 44)">
+                                            <line x1="46" y1="44" x2="46" y2="14" stroke="var(--text-main)" stroke-width="2" stroke-linecap="round"/>
+                                            <circle cx="46" cy="44" r="3.5" fill="var(--accent)"/>
+                                        </g>
+                                    </svg>
+                                </div>
+                                <div class="pressure-nums">
+                                    <strong class="t-val" id="pressure">-- <small>hPa</small></strong>
+                                    <span class="t-sub" id="pressure-delta">6 ч. промяна: --</span>
+                                </div>
+                            </div>
+                            <div class="pressure-spark-wrap" id="pressure-sparkline" title="Ход на налягането (24 ч.)"></div>
+                        </div>
+                    </div>
+
+                    <div class="t-cell">
+                        <div class="t-head">
+                            <span class="t-label">Слънце</span>
+                            <span class="t-meta" id="daylight-duration">-- ч.</span>
+                        </div>
+                        <div class="sun-widget">
+                            <svg viewBox="0 0 180 68" class="sun-arc-svg parallax-layer" data-parallax="5">
+                                <defs>
+                                    <linearGradient id="sunPathGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                                        <stop offset="0%" stop-color="#f59e0b" />
+                                        <stop offset="50%" stop-color="#facc15" />
+                                        <stop offset="100%" stop-color="#ea580c" />
+                                    </linearGradient>
+                                </defs>
+                                <line x1="8" y1="54" x2="172" y2="54" stroke="currentColor" stroke-opacity="0.16" stroke-width="1.2" stroke-dasharray="3 3" />
+                                <path d="M 16 54 A 74 46 0 0 1 164 54" fill="none" stroke="currentColor" stroke-opacity="0.14" stroke-width="2.2" />
+                                <path id="sun-arc-progress" d="M 16 54" fill="none" stroke="url(#sunPathGrad)" stroke-width="2.8" stroke-linecap="round" />
+                                <g id="sun-marker" transform="translate(16, 54)">
+                                    <circle cx="0" cy="0" r="8" fill="#f59e0b" opacity="0.25" />
+                                    <circle cx="0" cy="0" r="4.5" fill="#f59e0b" stroke="#ffffff" stroke-width="1.4" />
+                                </g>
+                            </svg>
+                            <div class="sun-times-compact">
+                                <span>↑ <b id="sunrise-time">--:--</b></span>
+                                <span class="gh-inline" title="Златен час за снимки">✦ <b id="golden-hour-time">--:--</b></span>
+                                <span>↓ <b id="sunset-time">--:--</b></span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. ПРОГНОЗА: 7-ДНЕВНА (ОТ ВЧЕРА) / 24-ЧАСОВА -->
+            <section class="forecast-section anim-enter" style="--delay: 80ms;" data-scroll-parallax="-0.025">
+                <div class="section-head">
+                    <div>
+                        <h2 id="forecast-panel-title">7-дневна прогноза</h2>
+                        <span id="forecast-panel-sub" class="section-sub">Кликни върху ден за почасови детайли</span>
+                    </div>
+
+                    <div class="mode-switch" role="tablist" aria-label="Режим на прогнозата">
+                        <button id="btn-mode-weekly" class="mode-btn active" role="tab" aria-selected="true">
+                            <i data-lucide="calendar-days"></i>
+                            <span>7-дневна</span>
+                        </button>
+                        <button id="btn-mode-hourly" class="mode-btn" role="tab" aria-selected="false">
+                            <i data-lucide="clock"></i>
+                            <span>24-часова</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- ИЗГЛЕД 1: 7-ДНЕВНА ПРОГНОЗА -->
+                <div id="weekly-view" class="forecast-view-pane">
+                    <div class="weekly-scroll">
+                        <div class="weekly-board" id="weekly-board">
+                            <div class="weekly-grid weekly-top-row" id="weekly-header-grid"></div>
+                            <div class="weekly-dual-chart" id="weekly-dual-chart"></div>
+                            <div class="weekly-grid weekly-wind-row" id="weekly-wind-grid"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ИЗГЛЕД 2: 24-ЧАСОВА ПРОГНОЗА -->
+                <div id="hourly-view" class="forecast-view-pane hidden">
+                    <div class="hourly-day-bar" id="hourly-day-pills"></div>
+                    <div class="hourly-chart-box">
+                        <canvas id="hourlyChart"></canvas>
+                    </div>
+                    <div class="hourly-strip" id="hourly-strip"></div>
+                </div>
+            </section>
+
+            <!-- 3. МОРСКИ УСЛОВИЯ (АВТОМАТИЧНО САМО ЗА КРАЙБРЕЖНИ ГРАДОВЕ) -->
+            <section id="marine-section" class="marine-section hidden anim-enter" style="--delay: 140ms;">
+                <div class="section-head">
+                    <div>
+                        <h2>Море и температура на водата — <span id="marine-city-title">Варна</span></h2>
+                        <span id="marine-subtitle" class="section-sub">Крайбрежни морски данни в реално време</span>
+                    </div>
+
+                    <div class="mode-switch" role="tablist" aria-label="Период на водната графика">
+                        <button id="btn-marine-30d" class="mode-btn active" role="tab" aria-selected="true">
+                            <i data-lucide="waves"></i>
+                            <span>Последните 30 дни</span>
+                        </button>
+                        <button id="btn-marine-year" class="mode-btn" role="tab" aria-selected="false">
+                            <i data-lucide="calendar-range"></i>
+                            <span>През годината</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3 ПАРАЛАКС КАРТИЧКИ: СЕГА / ВЧЕРА / ПРЕДИ СЕДМИЦА -->
+                <div class="marine-cards-grid" id="marine-cards-grid">
+                    <!-- Карта 1: Сега -->
+                    <article class="marine-card is-primary" data-tilt-card>
+                        <div class="m-card-head">
+                            <span class="m-card-tag">Сега</span>
+                            <span class="m-card-badge" id="marine-now-badge">Температура на водата</span>
+                        </div>
+                        <div class="m-card-temp-row">
+                            <strong class="m-card-temp" id="marine-temp-now">--°</strong>
+                            <div class="m-wave-art" aria-hidden="true">
+                                <svg viewBox="0 0 64 36" fill="none">
+                                    <path class="wave-path-1" d="M2 20 Q 12 10, 22 20 T 42 20 T 62 20" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+                                    <path class="wave-path-2" d="M2 29 Q 12 19, 22 29 T 42 29 T 62 29" stroke="currentColor" stroke-width="2" stroke-opacity="0.45" stroke-linecap="round"/>
+                                </svg>
+                            </div>
+                        </div>
+                        <div class="m-card-wave">
+                            <div class="m-wave-line">
+                                <span class="m-wave-lbl">Вълнение</span>
+                                <strong class="m-wave-val" id="marine-wave-now">-- м</strong>
+                            </div>
+                            <span class="m-wave-desc" id="marine-state-now">--</span>
+                        </div>
+                    </article>
+
+                    <!-- Карта 2: Вчера -->
+                    <article class="marine-card" data-tilt-card>
+                        <div class="m-card-head">
+                            <span class="m-card-tag">Вчера</span>
+                            <span class="m-card-delta" id="marine-yest-delta">--</span>
+                        </div>
+                        <div class="m-card-temp-row">
+                            <strong class="m-card-temp" id="marine-temp-yest">--°</strong>
+                        </div>
+                        <div class="m-card-wave">
+                            <div class="m-wave-line">
+                                <span class="m-wave-lbl">Вълнение</span>
+                                <strong class="m-wave-val" id="marine-wave-yest">-- м</strong>
+                            </div>
+                            <span class="m-wave-desc" id="marine-state-yest">--</span>
+                        </div>
+                    </article>
+
+                    <!-- Карта 3: Преди седмица -->
+                    <article class="marine-card" data-tilt-card>
+                        <div class="m-card-head">
+                            <span class="m-card-tag">Преди седмица</span>
+                            <span class="m-card-delta" id="marine-week-delta">--</span>
+                        </div>
+                        <div class="m-card-temp-row">
+                            <strong class="m-card-temp" id="marine-temp-week">--°</strong>
+                        </div>
+                        <div class="m-card-wave">
+                            <div class="m-wave-line">
+                                <span class="m-wave-lbl">Вълнение</span>
+                                <strong class="m-wave-val" id="marine-wave-week">-- м</strong>
+                            </div>
+                            <span class="m-wave-desc" id="marine-state-week">--</span>
+                        </div>
+                    </article>
+                </div>
+
+                <!-- ГРАФИКА ЗА ТЕМПЕРАТУРАТА НА ВОДАТА (30 ДНИ / ГОДИНА) -->
+                <div class="marine-chart-panel">
+                    <div class="marine-chart-meta">
+                        <span id="marine-chart-title" class="marine-chart-caption">Температура на водата — последните 30 дни</span>
+                        <div class="marine-stats-inline" id="marine-stats-inline">
+                            <span>Мин: <b id="marine-stat-min">--°</b></span>
+                            <span>Средна: <b id="marine-stat-avg">--°</b></span>
+                            <span>Макс: <b id="marine-stat-max">--°</b></span>
+                        </div>
+                    </div>
+
+                    <div class="marine-chart-box">
+                        <div id="marine-chart-status" class="marine-chart-overlay hidden"></div>
+                        <canvas id="marineChart"></canvas>
+                    </div>
+                </div>
+            </section>
+        </main>
+
+        <!-- ========================================================= -->
+        <!-- ТАБ 2: РАДАР КАРТА                                        -->
+        <!-- ========================================================= -->
+        <section id="radar-view" class="tab-section hidden">
+            <div class="open-section anim-enter">
+                <div class="section-head">
+                    <div>
+                        <h2>Радар и сателит — <span id="map-city-title">Варна</span></h2>
+                        <span class="section-sub">Интерактивен ECMWF метеорологичен модел на живо</span>
+                    </div>
+                    <div class="layer-group" id="layer-tabs">
+                        <button class="layer-btn active" data-layer="rain">Валежи</button>
+                        <button class="layer-btn" data-layer="temp">Температура</button>
+                        <button class="layer-btn" data-layer="clouds">Облаци</button>
+                        <button class="layer-btn" data-layer="wind">Вятър</button>
+                        <button class="layer-btn" data-layer="pressure">Налягане</button>
+                    </div>
+                </div>
+
+                <div class="map-container">
+                    <iframe id="weather-map-iframe" src="" title="Интерактивен радар" allowfullscreen></iframe>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- ТАБ 3: ЛУНА И ФАЗИ                                        -->
+        <!-- ========================================================= -->
+        <section id="moon-view" class="tab-section hidden">
+            <div class="open-section anim-enter">
+                <div class="moon-split">
+                    <div class="moon-details-col">
+                        <div class="section-head" style="margin-bottom: 16px;">
+                            <div>
+                                <h2 id="moon-selected-title">Фаза на луната</h2>
+                                <span class="section-sub">Астрономически данни за 12:00 ч.</span>
+                            </div>
+                        </div>
+
+                        <div class="moon-hero-header">
+                            <div class="parallax-layer" data-parallax="16">
+                                <div id="hero-moon-svg" class="moon-disc-box"></div>
+                            </div>
+                            <div class="moon-hero-info">
+                                <strong id="moon-phase-name">Новолуние</strong>
+                                <span id="moon-zodiac" class="moon-zodiac-pill">♐ Стрелец</span>
+                                <span class="moon-illum-line">Осветеност: <b id="moon-illumination">0%</b></span>
+                            </div>
+                        </div>
+
+                        <div class="moon-data-table">
+                            <div class="moon-row">
+                                <span class="m-lbl">Позиция в лунен цикъл</span>
+                                <strong class="m-val" id="moon-cycle-pos">0.01</strong>
+                            </div>
+                            <div class="moon-row">
+                                <span class="m-lbl">Разстояние до луната</span>
+                                <strong class="m-val" id="moon-distance">-- km</strong>
+                            </div>
+                            <div class="moon-row">
+                                <span class="m-lbl">Ъглов диаметър (Луна)</span>
+                                <strong class="m-val" id="moon-ang-diam">--°</strong>
+                            </div>
+                            <div class="moon-row">
+                                <span class="m-lbl">Разстояние до слънцето</span>
+                                <strong class="m-val" id="sun-distance">-- km</strong>
+                            </div>
+                            <div class="moon-row">
+                                <span class="m-lbl">Ъглов диаметър (Слънце)</span>
+                                <strong class="m-val" id="sun-ang-diam">--°</strong>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="moon-cal-col">
+                        <div class="cal-nav-row year-row">
+                            <button id="prev-year-btn" class="cal-link-btn">&lsaquo; <span id="prev-year-lbl">2025</span></button>
+                            <div class="year-center-group">
+                                <strong id="cur-year-lbl">2026 г.</strong>
+                                <button id="moon-today-btn" class="today-jump-btn">Днес</button>
+                            </div>
+                            <button id="next-year-btn" class="cal-link-btn"><span id="next-year-lbl">2027</span> &rsaquo;</button>
+                        </div>
+
+                        <div class="cal-nav-row month-row">
+                            <button id="prev-month-btn" class="cal-link-btn">&lsaquo; <span id="prev-month-lbl">Ное</span></button>
+                            <strong id="cur-month-lbl">Декември</strong>
+                            <button id="next-month-btn" class="cal-link-btn"><span id="next-month-lbl">Яну</span> &rsaquo;</button>
+                        </div>
+
+                        <div class="cal-weekdays">
+                            <span>Пон</span><span>Вто</span><span>Сря</span><span>Чет</span><span>Пет</span><span>Съб</span><span>Нед</span>
+                        </div>
+
+                        <div class="cal-days-grid" id="moon-calendar-grid"></div>
+                    </div>
+                </div>
+
+                <div class="moon-cycle-footer">
+                    <h3 id="cycle-strip-title">Фази от текущия лунен цикъл</h3>
+                    <div class="cycle-phases-grid" id="cycle-phases-grid"></div>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>
